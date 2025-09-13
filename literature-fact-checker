@@ -1,0 +1,843 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Literature Fact-Checker AI — Live</title>
+
+  <!-- Chart.js (kept) -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Crimson+Text:ital,wght@0,400;0,600;1,400&family=Source+Sans+Pro:wght@300;400;600&display=swap" rel="stylesheet">
+
+  <style>
+    /* === Styles (kept/cleaned) === */
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Source Sans Pro', sans-serif;
+      background: linear-gradient(135deg,#2c1810 0%,#8b4513 50%,#d2691e 100%);
+      color: #222; min-height: 100vh; padding: 24px;
+    }
+    .container { max-width: 1100px; margin: 0 auto; }
+
+    .header {
+      background: rgba(255,255,255,0.95); padding: 28px; border-radius: 14px; text-align: center;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.25); margin-bottom: 24px;
+    }
+    .header h1 { font-family:'Crimson Text', serif; color:#8b4513; font-size:2.25rem; margin-bottom:6px; }
+    .header p { color:#555; font-style: italic; }
+
+    .api-status { display:flex; gap:12px; justify-content:center; margin-top:14px; flex-wrap:wrap; }
+    .api-indicator { display:flex; align-items:center; gap:8px; padding:8px 12px; border-radius:20px; background:rgba(255,255,255,0.9); font-weight:600; font-size:13px; }
+    .status-dot { width:10px; height:10px; border-radius:50%; background:#6c757d; }
+
+    .input-section { background:rgba(255,255,255,0.95); padding:22px; border-radius:12px; margin-bottom:20px; box-shadow:0 8px 25px rgba(0,0,0,0.18); }
+    .input-section h2 { font-family:'Crimson Text',serif; color:#8b4513; margin-bottom:10px; }
+    .input-form { display:flex; flex-direction:column; gap:12px; }
+    .form-group label { font-weight:700; color:#444; margin-bottom:6px; display:inline-block; }
+    textarea,input[type="text"] { padding:12px; border-radius:8px; border:1px solid #ddd; font-size:15px; font-family:inherit; }
+    textarea:focus,input[type="text"]:focus { outline:none; border-color:#8b4513; box-shadow:0 0 0 3px rgba(139,69,19,0.06); }
+
+    .check-btn { background:linear-gradient(45deg,#8b4513,#d2691e); color:#fff; padding:12px 18px; border-radius:8px; border:none; font-weight:700; cursor:pointer; }
+    .check-btn[disabled] { background:#bbb; cursor:not-allowed; }
+
+    .results-section { display:none; background:rgba(255,255,255,0.95); padding:22px; border-radius:12px; margin-top:18px; box-shadow:0 8px 25px rgba(0,0,0,0.12); }
+    .loading { display:flex; flex-direction:column; align-items:center; gap:12px; padding:16px 0; font-size:15px; color:#444; }
+    .loading-progress { width:80%; height:6px; background:#eee; border-radius:3px; overflow:hidden; margin-top:6px; }
+    .loading-bar { height:100%; width:0; background:linear-gradient(45deg,#8b4513,#d2691e); transition:width 0.3s ease; }
+    .spinner { width:26px; height:26px; border-radius:50%; border:3px solid #f3f3f3; border-top:3px solid #8b4513; animation:spin 1s linear infinite; }
+    @keyframes spin { to { transform:rotate(360deg); } }
+
+    .summary-stats { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin:16px 0; }
+    .stat-card { background:#fff; padding:12px; border-radius:8px; text-align:center; box-shadow:0 2px 8px rgba(0,0,0,0.06); }
+    .stat-value { font-size:1.8rem; font-weight:800; }
+    .stat-label { font-size:12px; color:#666; letter-spacing:0.6px; margin-top:6px; }
+
+    .analysis-container { display:grid; grid-template-columns:1fr 380px; gap:18px; align-items:start; }
+    .details-container, .pie-chart-container { background:#f8f9fa; padding:14px; border-radius:10px; border:1px solid #e9ecef; }
+    .fact-item { background:#fff; padding:12px; border-radius:8px; margin-bottom:12px; border-left:4px solid #8b4513; box-shadow:0 2px 5px rgba(0,0,0,0.05); }
+    .fact-header { display:flex; justify-content:space-between; gap:8px; align-items:flex-start; }
+    .fact-claim { font-weight:700; color:#222; }
+    .fact-status { padding:6px 10px; border-radius:18px; font-weight:700; font-size:11px; text-transform:uppercase; }
+    .status-true { background:#d4edda; color:#155724; } .status-semi-true{ background:#fff3cd; color:#856404; } .status-false{ background:#f8d7da; color:#721c24; }
+
+    .verification-details { background:#fff; padding:10px; border-radius:6px; margin-top:10px; font-size:13px; }
+    .reference-item { background:#f1f3f4; padding:8px; border-radius:6px; margin-bottom:8px; font-size:13px; }
+    .reference-link { color:#8b4513; text-decoration:none; font-weight:600; }
+    .api-error { background:#f8d7da; color:#721c24; padding:10px; border-radius:8px; margin-bottom:12px; border-left:4px solid #dc3545; }
+
+    @media (max-width:900px) {
+      .analysis-container { grid-template-columns:1fr; }
+      .summary-stats { grid-template-columns:1fr; }
+      .header h1 { font-size:1.6rem; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header" role="banner">
+      <h1>Literature Fact-Checker AI</h1>
+      <p>Real-time verification against Google Books, Open Library, and Wikidata</p>
+      <div class="api-status" id="apiStatus" aria-live="polite">
+        <div class="api-indicator" aria-hidden="false"><div class="status-dot" id="googleBooksStatus"></div><span>Google Books</span></div>
+        <div class="api-indicator"><div class="status-dot" id="openLibraryStatus"></div><span>Open Library</span></div>
+        <div class="api-indicator"><div class="status-dot" id="wikidataStatus"></div><span>Wikidata</span></div>
+      </div>
+    </div>
+
+    <section class="input-section" aria-labelledby="inputHeading">
+      <h2 id="inputHeading">Submit AI Response for Verification</h2>
+      <form id="factCheckForm" class="input-form" aria-describedby="formHelp">
+        <div class="form-group">
+          <label for="aiResponse">AI-Generated Literature Response</label>
+          <textarea id="aiResponse" rows="7" required placeholder="e.g., 'Shakespeare was born in 1564 and wrote Hamlet in 1601.'"></textarea>
+        </div>
+        <div class="form-group">
+          <label for="focusArea">Focus Area (optional)</label>
+          <input id="focusArea" type="text" placeholder="e.g., Shakespeare, Victorian literature..." />
+        </div>
+        <div id="formHelp" style="font-size:13px;color:#555">Tip: include names, titles, and years for best matches.</div>
+        <div style="margin-top:12px;">
+          <button id="checkBtn" class="check-btn" type="submit" aria-busy="false">Analyze Literature Facts with Real APIs</button>
+        </div>
+      </form>
+    </section>
+
+    <section id="resultsSection" class="results-section" aria-live="polite" aria-hidden="true">
+      <div id="loadingIndicator" class="loading" role="status">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <div class="spinner" aria-hidden="true"></div>
+          <div id="loadingStatus">Waiting to start verification...</div>
+        </div>
+        <div class="loading-progress" aria-hidden="false"><div id="loadingBar" class="loading-bar"></div></div>
+      </div>
+
+      <div id="resultsContent" style="display:none;">
+        <div class="results-header">
+          <h2>Real-Time Fact-Check Results</h2>
+          <p style="color:#555">Verified against multiple literature databases</p>
+        </div>
+
+        <div class="summary-stats" id="summaryStats">
+          <div class="stat-card">
+            <div class="stat-value" id="truePercentage">0%</div>
+            <div class="stat-label">Verified True</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-value" id="semiPercentage">0%</div>
+            <div class="stat-label">Partially Accurate</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-value" id="falsePercentage">0%</div>
+            <div class="stat-label">Contradicted</div>
+          </div>
+        </div>
+
+        <div class="analysis-container">
+          <div class="details-container" aria-live="polite">
+            <h3>Detailed API Verification</h3>
+            <div id="factDetails" style="margin-top:8px"></div>
+          </div>
+
+          <div class="pie-chart-container">
+            <h3>Accuracy Distribution</h3>
+            <canvas id="accuracyChart" width="350" height="350" aria-label="accuracy chart" role="img"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    /* ======================== Utilities & Config ======================== */
+
+    // Simple Levenshtein distance for fuzzy matching (small, fast)
+    function levenshtein(a, b) {
+      if (a === b) return 0;
+      const al = a.length, bl = b.length;
+      if (al === 0) return bl;
+      if (bl === 0) return al;
+      const matrix = Array.from({length: al + 1}, (_, i) =>
+        Array.from({length: bl + 1}, (_, j) => 0)
+      );
+      for (let i = 0; i <= al; i++) matrix[i][0] = i;
+      for (let j = 0; j <= bl; j++) matrix[0][j] = j;
+      for (let i = 1; i <= al; i++) {
+        for (let j = 1; j <= bl; j++) {
+          const cost = a[i-1] === b[j-1] ? 0 : 1;
+          matrix[i][j] = Math.min(
+            matrix[i-1][j] + 1,
+            matrix[i][j-1] + 1,
+            matrix[i-1][j-1] + cost
+          );
+        }
+      }
+      return matrix[al][bl];
+    }
+
+    // Normalizes text for comparison
+    function norm(s) {
+      return (s || '').toString().trim().toLowerCase().replace(/\s+/g, ' ');
+    }
+
+    // Fuzzy compare with threshold (returns true if 'a' roughly matches 'b')
+    function fuzzyMatch(a, b, threshold = 0.28) {
+      a = norm(a); b = norm(b);
+      if (!a || !b) return false;
+      if (a === b) return true;
+      // compute normalized distance
+      const dist = levenshtein(a, b);
+      const ratio = dist / Math.max(a.length, b.length);
+      return ratio <= threshold;
+    }
+
+    // Concurrency-limited mapper: runs up to `limit` at once
+    async function limitedMap(items, limit, mapper) {
+      const results = [];
+      const executing = [];
+      for (const item of items) {
+        const p = Promise.resolve().then(() => mapper(item));
+        results.push(p);
+        executing.push(p);
+        if (executing.length >= limit) {
+          await Promise.race(executing).catch(()=>{/* swallow single failure */});
+          // remove settled promises
+          for (let i = executing.length - 1; i >= 0; --i) {
+            if (executing[i].status === 'fulfilled' || executing[i].status === 'rejected') executing.splice(i,1);
+          }
+          // Note: can't directly inspect status here; we rely on race to progress
+        }
+      }
+      return Promise.allSettled(results);
+    }
+
+    /* ======================== Main Class ======================== */
+
+    class LiteratureFactCheckerAPI {
+      constructor() {
+        this.apiEndpoints = {
+          googleBooks: 'https://www.googleapis.com/books/v1/volumes',
+          openLibrary: 'https://openlibrary.org',
+          wikidata: 'https://www.wikidata.org/w/api.php'
+        };
+        this.cache = new Map(); // simple in-memory cache for queries
+        this.concurrencyLimit = 6; // limit parallel fetches to reduce throttling
+        this.init();
+      }
+
+      init() {
+        this.bindElements();
+        this.setupForm();
+        this.checkAPIStatus();
+        this.chart = null;
+      }
+
+      bindElements() {
+        this.aiResponseEl = document.getElementById('aiResponse');
+        this.focusAreaEl = document.getElementById('focusArea');
+        this.checkBtn = document.getElementById('checkBtn');
+        this.resultsSection = document.getElementById('resultsSection');
+        this.loadingIndicator = document.getElementById('loadingIndicator');
+        this.loadingBar = document.getElementById('loadingBar');
+        this.loadingStatus = document.getElementById('loadingStatus');
+        this.resultsContent = document.getElementById('resultsContent');
+        this.factDetails = document.getElementById('factDetails');
+        this.truePct = document.getElementById('truePercentage');
+        this.semiPct = document.getElementById('semiPercentage');
+        this.falsePct = document.getElementById('falsePercentage');
+        this.googleDot = document.getElementById('googleBooksStatus');
+        this.openDot = document.getElementById('openLibraryStatus');
+        this.wikiDot = document.getElementById('wikidataStatus');
+      }
+
+      setupForm() {
+        const form = document.getElementById('factCheckForm');
+        let lastSubmitAt = 0;
+
+        form.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const now = Date.now();
+          // Simple debounce: don't allow submissions more often than 800ms
+          if (now - lastSubmitAt < 800) return;
+          lastSubmitAt = now;
+          await this.performRealFactCheck();
+        });
+      }
+
+      async checkAPIStatus() {
+        // Quick pings (parallel)
+        const urls = {
+          googleBooks: this.apiEndpoints.googleBooks + '?q=test&maxResults=1',
+          openLibrary: this.apiEndpoints.openLibrary + '/search.json?q=test&limit=1',
+          wikidata: this.apiEndpoints.wikidata + '?action=wbsearchentities&search=test&language=en&format=json&limit=1&origin=*'
+        };
+        try {
+          const entries = await Promise.allSettled(Object.entries(urls).map(async ([k, url]) => {
+            try {
+              const res = await fetch(url);
+              return [k, res.ok];
+            } catch {
+              return [k, false];
+            }
+          }));
+          entries.forEach(r => {
+            if (r.status === 'fulfilled') {
+              const [k, ok] = r.value;
+              this.setApiDot(k, ok);
+            }
+          });
+        } catch (e) {
+          // ignore
+        }
+      }
+
+      setApiDot(apiKey, ok) {
+        const el = apiKey === 'googleBooks' ? this.googleDot : apiKey === 'openLibrary' ? this.openDot : this.wikiDot;
+        if (!el) return;
+        el.style.background = ok ? '#28a745' : '#dc3545';
+      }
+
+      updateLoadingProgress(percent, message) {
+        this.loadingBar.style.width = `${percent}%`;
+        this.loadingStatus.textContent = message;
+        // update ARIA
+        this.checkBtn.setAttribute('aria-busy', percent < 100 ? 'true' : 'false');
+      }
+
+      /* ------------------ Claim extraction ------------------ */
+      async extractLiteratureClaims(text) {
+        if (!text || !text.trim()) return [];
+        // Break into sentences (better than naive split for UI)
+        const rawSentences = text.split(/(?<=[.?!])\s+/);
+        const sentences = rawSentences
+          .map(s => s.trim())
+          .filter(s => s.length > 8 && /[A-Za-z]/.test(s));
+
+        const claims = [];
+        for (const s of sentences) {
+          // Only keep sentences that look like literature facts (keywords)
+          if (this.isLikelyClaim(s)) {
+            const authors = this.extractAuthors(s);
+            const works = this.extractWorks(s);
+            const dates = this.extractDates(s);
+            claims.push({ text: s, authors: [...new Set(authors)], works: [...new Set(works)], dates, type: this.classifyClaimType(s) });
+          }
+        }
+        return claims;
+      }
+
+      isLikelyClaim(s) {
+        const kws = ['wrote','published','born','died','author','novel','poem','play','published','first published','edition','published in','wrote in','wrote the','wrote "' ];
+        const lower = s.toLowerCase();
+        return kws.some(k => lower.includes(k)) || /\b(1[5-9]\d{2}|20\d{2})\b/.test(s);
+      }
+
+      // Robust author extraction: tries different patterns (e.g., "William Shakespeare", "by Charles Dickens", "Jane Austen (1775-1817)")
+      extractAuthors(s) {
+        const authors = new Set();
+        // pattern: by NAME
+        const byPattern = /by\s+([A-Z][A-Za-z\-']+(?:\s+[A-Z][A-Za-z\-']+){0,2})/g;
+        for (const m of s.matchAll(byPattern)) if (m[1]) authors.add(m[1].trim());
+
+        // pattern: Full Name capitalized sequences (heuristic)
+        const capPattern = /([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2})/g;
+        for (const m of s.matchAll(capPattern)) {
+          const name = m[1].trim();
+          // discard matches that look like titles (e.g., "March 1601")
+          if (!/\b(century|novel|poem|book|published|born|died|first)\b/i.test(name)) {
+            // also skip years by pattern
+            if (!/^\d+$/.test(name)) authors.add(name);
+          }
+        }
+
+        // parenthetical years often follow author names; capture e.g., "Jane Austen (1775-1817)"
+        const parenPattern = /([A-Z][A-Za-z\-']+(?:\s+[A-Z][A-Za-z\-']+){0,2})\s*\(\d{3,4}/g;
+        for (const m of s.matchAll(parenPattern)) if (m[1]) authors.add(m[1].trim());
+
+        return Array.from(authors).filter(a => a.length > 2);
+      }
+
+      // Extract quoted titles or Title Case patterns after 'novel'/'play' keywords
+      extractWorks(s) {
+        const works = new Set();
+        // quoted "Title"
+        for (const m of s.matchAll(/"([^"]{2,200})"/g)) if (m[1]) works.add(m[1].trim());
+        for (const m of s.matchAll(/'([^']{2,200})'/g)) if (m[1]) works.add(m[1].trim());
+
+        // patterns like: the novel Pride and Prejudice
+        for (const m of s.matchAll(/\b(?:novel|book|play|poem|short story|story)\s+([A-Z][A-Za-z0-9\':,\s\-&]{2,200})/gi)) {
+          let title = m[1].trim();
+          // stop at punctuation if present
+          title = title.split(/[.,;:!?]/)[0].trim();
+          if (title.length > 1) works.add(title);
+        }
+
+        // Title Case sequences of 2+ words near author names or verbs
+        for (const m of s.matchAll(/([A-Z][\w'’:-]+(?:\s+[A-Z][\w'’:-]+){1,6})/g)) {
+          const seq = m[1].trim();
+          // heuristics: avoid capturing pure names (we allow works that contain 'of','and')
+          if (/\b(and|of|in|the|a|to)\b/i.test(seq) || seq.includes(':')) works.add(seq);
+        }
+
+        return Array.from(works).filter(w => w.length > 1);
+      }
+
+      extractDates(s) {
+        const dates = new Set();
+        for (const m of s.matchAll(/\b(1[5-9]\d{2}|20\d{2})\b/g)) dates.add(m[1]);
+        for (const m of s.matchAll(/(\d{1,2}\s+[A-Za-z]+\s+\d{4})/g)) dates.add(m[1]);
+        return Array.from(dates);
+      }
+
+      classifyClaimType(s) {
+        const t = s.toLowerCase();
+        if (/\b(born|died|birth|death|age)\b/.test(t)) return 'biographical';
+        if (/\b(published|wrote|authored|first published|edition)\b/.test(t)) return 'publication';
+        if (/\b(theme|about|concerns|deals with)\b/.test(t)) return 'thematic';
+        return 'general';
+      }
+
+      /* ------------------ API verification functions ------------------ */
+
+      async verifyWithGoogleBooks(terms) {
+        // terms: array of strings (authors and works)
+        // returns: mapping term -> { found: bool, items: [...] }
+        const cachePrefix = 'gb:';
+        const mapper = async (term) => {
+          const key = cachePrefix + norm(term);
+          if (this.cache.has(key)) return { term, ...this.cache.get(key) };
+
+          // query both intitle and inauthor depending on what term looks like
+          let q;
+          if (/\b[A-Za-z]+ [A-Za-z]+\b/.test(term) && term.split(' ').length <= 3) {
+            q = `inauthor:"${encodeURIComponent(term)}"`;
+          } else {
+            q = `intitle:"${encodeURIComponent(term)}"`;
+          }
+
+          try {
+            const url = `${this.apiEndpoints.googleBooks}?q=${q}&maxResults=10`;
+            const res = await fetch(url);
+            if (!res.ok) throw new Error('GB fetch failed');
+            const data = await res.json();
+            const payload = {
+              found: data.totalItems > 0,
+              items: (data.items || []).map(it => ({
+                title: it.volumeInfo?.title || '',
+                authors: it.volumeInfo?.authors || [],
+                publishedDate: it.volumeInfo?.publishedDate || '',
+                infoLink: it.volumeInfo?.infoLink || it.volumeInfo?.canonicalVolumeLink || ''
+              }))
+            };
+            this.cache.set(key, payload);
+            return { term, ...payload };
+          } catch (err) {
+            // network/CORS failure - store negative result for this run
+            const payload = { found: false, items: [] };
+            this.cache.set(key, payload);
+            return { term, ...payload };
+          }
+        };
+
+        // throttle
+        const settled = await limitedMap(terms, this.concurrencyLimit, mapper);
+        const result = {};
+        for (const r of settled) {
+          if (r.status === 'fulfilled') result[r.value.term] = { found: r.value.found, items: r.value.items };
+          else result[ (r.reason && r.reason.term) || 'unknown' ] = { found:false, items:[] };
+        }
+        return result;
+      }
+
+      async verifyWithOpenLibrary(terms) {
+        // uses /search.json?title= or /search/authors.json?q=
+        const cachePrefix = 'ol:';
+        const mapper = async (term) => {
+          const key = cachePrefix + norm(term);
+          if (this.cache.has(key)) return { term, ...this.cache.get(key) };
+
+          try {
+            // try author search first
+            const authorRes = await fetch(`${this.apiEndpoints.openLibrary}/search/authors.json?q=${encodeURIComponent(term)}&limit=5`);
+            let payload = { found:false, docs:[] };
+            if (authorRes.ok) {
+              const ad = await authorRes.json();
+              if (ad && ad.docs && ad.docs.length > 0) {
+                payload = { found:true, docs: ad.docs };
+                this.cache.set(key, payload);
+                return { term, ...payload };
+              }
+            }
+            // else try work/title search
+            const workRes = await fetch(`${this.apiEndpoints.openLibrary}/search.json?title=${encodeURIComponent(term)}&limit=6`);
+            if (workRes.ok) {
+              const wd = await workRes.json();
+              payload = { found: (wd.docs && wd.docs.length > 0), docs: wd.docs || [] };
+            }
+            this.cache.set(key, payload);
+            return { term, ...payload };
+          } catch {
+            const payload = { found:false, docs:[] };
+            this.cache.set(key, payload);
+            return { term, ...payload };
+          }
+        };
+
+        const settled = await limitedMap(terms, this.concurrencyLimit, mapper);
+        const result = {};
+        for (const r of settled) {
+          if (r.status === 'fulfilled') result[r.value.term] = { found: r.value.found, docs: r.value.docs };
+          else result[ (r.reason && r.reason.term) || 'unknown' ] = { found:false, docs:[] };
+        }
+        return result;
+      }
+
+      async verifyWithWikidata(terms) {
+        // uses wbsearchentities endpoint with origin=* for CORS
+        const cachePrefix = 'wd:';
+        const mapper = async (term) => {
+          const key = cachePrefix + norm(term);
+          if (this.cache.has(key)) return { term, ...this.cache.get(key) };
+          try {
+            const url = `${this.apiEndpoints.wikidata}?action=wbsearchentities&search=${encodeURIComponent(term)}&language=en&format=json&limit=8&origin=*`;
+            const res = await fetch(url);
+            if (!res.ok) throw new Error('WD fetch failed');
+            const data = await res.json();
+            const payload = { found: data.search && data.search.length > 0, search: data.search || [] };
+            this.cache.set(key, payload);
+            return { term, ...payload };
+          } catch {
+            const payload = { found:false, search:[] };
+            this.cache.set(key, payload);
+            return { term, ...payload };
+          }
+        };
+
+        const settled = await limitedMap(terms, this.concurrencyLimit, mapper);
+        const result = {};
+        for (const r of settled) {
+          if (r.status === 'fulfilled') result[r.value.term] = { found: r.value.found, search: r.value.search };
+          else result[ (r.reason && r.reason.term) || 'unknown' ] = { found:false, search:[] };
+        }
+        return result;
+      }
+
+      /* ------------------ Consolidation & Scoring ------------------ */
+
+      // Maps claim -> aggregated verification object
+      async consolidateResults(claims, gb, ol, wd) {
+        const consolidated = [];
+        for (const claim of claims) {
+          const terms = [...claim.authors, ...claim.works].filter(Boolean);
+          // Collect evidence from each API
+          const evidence = [];
+
+          for (const t of terms) {
+            const g = gb[t];
+            if (g && g.found) evidence.push({ api:'Google Books', term:t, strength:Math.min(1, (g.items.length)/3), raw:g.items });
+
+            const o = ol[t];
+            if (o && o.found) evidence.push({ api:'Open Library', term:t, strength:1, raw:o.docs });
+
+            const w = wd[t];
+            if (w && w.found) evidence.push({ api:'Wikidata', term:t, strength:1, raw:w.search });
+          }
+
+          // Score: macro approach weighted by API presence + fuzzy matches to claim details
+          const score = this.calculateVerificationScore(claim, gb, ol, wd);
+          let status, confidence, explanation;
+          if (score >= 0.75) {
+            status = 'true';
+            confidence = Math.min(99, Math.round(80 + (score - 0.75) * 80));
+            explanation = 'Strong evidence across multiple data sources.';
+          } else if (score >= 0.35) {
+            status = 'semi-true';
+            confidence = Math.round(50 + (score - 0.35) * 50);
+            explanation = 'Some supporting evidence found, but not fully corroborated.';
+          } else {
+            status = 'false';
+            confidence = Math.round(45 - score * 20);
+            explanation = 'Insufficient or contradictory evidence found.';
+          }
+
+          // produce references (deduped), details
+          const apiSources = Array.from(new Set(evidence.map(e => e.api))).map(name => ({ name, status:'verified' }));
+          const references = this.generateReferencesFromEvidence(evidence, claim);
+          const details = this.generateVerificationDetails(claim, gb, ol, wd);
+
+          consolidated.push({
+            claim: claim.text,
+            status, confidence, explanation,
+            apiSources, references, verificationDetails: details
+          });
+        }
+        return consolidated;
+      }
+
+      calculateVerificationScore(claim, gb, ol, wd) {
+        // Weighted score: authors and works each contribute.
+        let score = 0, weight = 0;
+
+        // authors
+        for (const author of claim.authors) {
+          weight += 3;
+          if (gb[author]?.found) score += 1;
+          if (ol[author]?.found) score += 1;
+          if (wd[author]?.found) score += 1;
+          // Also try fuzzy match with items' authors or titles in googleBooks
+          const gbItems = gb[author]?.items || [];
+          for (const it of gbItems.slice(0,5)) {
+            if (it.authors && it.authors.some(a => fuzzyMatch(a, author))) score += 0.25;
+          }
+        }
+
+        // works
+        for (const work of claim.works) {
+          weight += 3;
+          if (gb[work]?.found) score += 1;
+          if (ol[work]?.found) score += 1;
+          if (wd[work]?.found) score += 1;
+
+          const gbItems = gb[work]?.items || [];
+          for (const it of gbItems.slice(0,5)) {
+            if (fuzzyMatch(it.title || '', work)) score += 0.25;
+          }
+        }
+
+        // If we had dates in claim, reward matching publishedDate or year match
+        for (const d of claim.dates) {
+          weight += 1;
+          // simple check: if any GB item has the year, reward
+          const anyMatch = Object.values(gb).some(v => (v.items || []).some(it => (it.publishedDate || '').includes(d)));
+          if (anyMatch) score += 1;
+        }
+
+        // Default fallback
+        if (weight === 0) return 0;
+        return Math.min(1, score / weight);
+      }
+
+      generateReferencesFromEvidence(evidence, claim) {
+        const refs = [];
+        for (const e of evidence) {
+          if (e.api === 'Google Books') {
+            for (const it of (e.raw || []).slice(0,3)) {
+              refs.push({
+                title: it.title || 'Unknown',
+                author: (it.authors || []).join(', ') || 'Unknown',
+                year: (it.publishedDate || '').substring(0,4) || 'n.d.',
+                publisher: 'Google Books',
+                url: it.infoLink || `https://books.google.com/books?q=${encodeURIComponent(e.term)}`
+              });
+            }
+          } else if (e.api === 'Open Library') {
+            for (const d of (e.raw || []).slice(0,3)) {
+              refs.push({
+                title: d.title || e.term,
+                author: d.author_name ? d.author_name.join(', ') : (d.name || 'Various'),
+                year: d.first_publish_year || 'n.d.',
+                publisher: 'Open Library',
+                url: `https://openlibrary.org/search?q=${encodeURIComponent(e.term)}`
+              });
+            }
+          } else if (e.api === 'Wikidata') {
+            for (const s of (e.raw || []).slice(0,3)) {
+              refs.push({
+                title: s.label || e.term,
+                author: s.description || '',
+                year: 'n/a',
+                publisher: 'Wikidata',
+                url: `https://www.wikidata.org/wiki/${s.id}`
+              });
+            }
+          }
+        }
+        // dedupe by url
+        const seen = new Set();
+        return refs.filter(r => {
+          if (!r.url) return false;
+          if (seen.has(r.url)) return false;
+          seen.add(r.url);
+          return true;
+        });
+      }
+
+      generateVerificationDetails(claim, gb, ol, wd) {
+        const rows = [];
+        const terms = [...claim.authors, ...claim.works];
+        for (const t of terms) {
+          if (gb[t]) rows.push({ source:'Google Books', term:t, found: gb[t].found, details: gb[t].items?.length ? `Found ${gb[t].items.length} items` : 'No items' });
+          if (ol[t]) rows.push({ source:'Open Library', term:t, found: ol[t].found, details: ol[t].docs?.length ? `Found ${ol[t].docs.length} catalog hits` : 'No catalog hits' });
+          if (wd[t]) rows.push({ source:'Wikidata', term:t, found: wd[t].found, details: wd[t].search?.length ? `Found ${wd[t].search.length} entries` : 'No entries' });
+        }
+        if (rows.length === 0) rows.push({ source:'None', term:'-', found:false, details:'No matching queries were executed for this claim.' });
+        return rows;
+      }
+
+      /* ------------------ Display logic ------------------ */
+
+      async displayResults(facts) {
+        const total = facts.length || 1;
+        const trueCount = facts.filter(f => f.status === 'true').length;
+        const semiCount = facts.filter(f => f.status === 'semi-true').length;
+        const falseCount = facts.filter(f => f.status === 'false').length;
+
+        const trueP = Math.round((trueCount/total) * 100);
+        const semiP = Math.round((semiCount/total) * 100);
+        const falseP = Math.round((falseCount/total) * 100);
+
+        this.truePct.textContent = `${trueP}%`;
+        this.semiPct.textContent = `${semiP}%`;
+        this.falsePct.textContent = `${falseP}%`;
+
+        this.factDetails.innerHTML = '';
+        for (const fact of facts) {
+          const el = this.createFactElement(fact);
+          this.factDetails.appendChild(el);
+        }
+
+        this.buildChart(trueP, semiP, falseP);
+      }
+
+      createFactElement(fact) {
+        const div = document.createElement('div');
+        div.className = 'fact-item';
+        const statusClass = fact.status === 'true' ? 'status-true' : fact.status === 'semi-true' ? 'status-semi-true' : 'status-false';
+        const apiBadges = (fact.apiSources || []).map(s => `<span class="api-badge" style="margin-right:6px;background:#e9ecef;padding:4px 8px;border-radius:12px;font-weight:600;">${s.name}</span>`).join(' ');
+
+        const detailsHtml = (fact.verificationDetails || []).map(d => `<div style="margin-bottom:6px;"><strong>${d.source}:</strong> ${d.details}</div>`).join('');
+
+        const refsHtml = (fact.references || []).slice(0,6).map(r => `
+          <div class="reference-item">
+            <strong>${r.title}</strong> — ${r.author} (${r.year})<br>
+            <a class="reference-link" href="${r.url}" target="_blank" rel="noopener">${r.publisher} • View</a>
+          </div>
+        `).join('');
+
+        div.innerHTML = `
+          <div class="fact-header">
+            <div class="fact-claim">${escapeHtml(fact.claim)}</div>
+            <div class="fact-status ${statusClass}">${fact.status.replace('-',' ')}</div>
+          </div>
+          <div style="margin-top:8px;font-size:14px;color:#333;">
+            <strong>Analysis:</strong> ${escapeHtml(fact.explanation)}<br>
+            <strong>Confidence:</strong> ${fact.confidence}%
+          </div>
+          <div class="verification-details" aria-hidden="false">
+            <div style="margin-bottom:8px;"><strong>APIs:</strong> ${apiBadges || 'None'}</div>
+            ${detailsHtml}
+          </div>
+          <div style="margin-top:8px;"><strong>References:</strong>${ refsHtml || '<div style="font-size:13px;color:#666">No direct references found — consider checking a backend data source or adding more claim detail.</div>' }</div>
+        `;
+        return div;
+      }
+
+      buildChart(trueP, semiP, falseP) {
+        const ctx = document.getElementById('accuracyChart').getContext('2d');
+        if (this.chart) this.chart.destroy();
+        this.chart = new Chart(ctx, {
+          type: 'pie',
+          data: {
+            labels: ['Verified True', 'Partially Accurate', 'Contradicted'],
+            datasets: [{
+              data: [trueP, semiP, falseP],
+              backgroundColor: ['#28a745','#ffc107','#dc3545'],
+              borderColor: '#fff',
+              borderWidth: 2
+            }]
+          },
+          options: {
+            responsive: true,
+            plugins: {
+              legend: { position:'bottom' },
+              tooltip: {
+                callbacks: {
+                  label: (ctx) => `${ctx.label}: ${ctx.parsed}%`
+                }
+              }
+            }
+          }
+        });
+      }
+
+      displayError(message) {
+        this.factDetails.innerHTML = `<div class="api-error"><strong>Error:</strong> ${escapeHtml(message)}</div>`;
+        this.truePct.textContent = '0%';
+        this.semiPct.textContent = '0%';
+        this.falsePct.textContent = '100%';
+        this.buildChart(0,0,100);
+      }
+
+      /* ------------------ Orchestration ------------------ */
+
+      async performRealFactCheck() {
+        const aiResponse = this.aiResponseEl.value.trim();
+        if (!aiResponse) return alert('Please paste the AI-generated response to verify.');
+
+        this.resultsSection.style.display = 'block';
+        this.resultsSection.setAttribute('aria-hidden', 'false');
+        this.loadingIndicator.style.display = 'flex';
+        this.resultsContent.style.display = 'none';
+        this.updateLoadingProgress(2, 'Parsing claims...');
+        this.checkBtn.disabled = true;
+
+        try {
+          // extract claims
+          const claims = await this.extractLiteratureClaims(aiResponse);
+          if (!claims.length) {
+            this.updateLoadingProgress(100, 'No verifiable claims found.');
+            this.displayError('No clear literature claims detected. Try adding explicit names, titles, or dates.');
+            return;
+          }
+
+          this.updateLoadingProgress(8, 'Preparing API queries...');
+          // build unique term list
+          const terms = Array.from(new Set(claims.flatMap(c => [...c.authors, ...c.works]).filter(Boolean)));
+          if (!terms.length) {
+            this.updateLoadingProgress(100, 'No terms to query');
+            this.displayError('Unable to extract authors or works from the input.');
+            return;
+          }
+
+          // Query all APIs in parallel but with throttling inside each
+          this.updateLoadingProgress(14, 'Querying Google Books...');
+          const [gb, ol, wd] = await Promise.all([
+            this.verifyWithGoogleBooks(terms),
+            this.verifyWithOpenLibrary(terms),
+            this.verifyWithWikidata(terms)
+          ]);
+
+          this.updateLoadingProgress(70, 'Consolidating results...');
+          const consolidated = await this.consolidateResults(claims, gb, ol, wd);
+
+          this.updateLoadingProgress(92, 'Rendering results...');
+          await this.delay(300);
+          this.displayResults(consolidated);
+
+          this.updateLoadingProgress(100, 'Done');
+        } catch (err) {
+          console.error('Fact-check error:', err);
+          this.displayError('An unexpected error occurred during verification. Check console for details.');
+        } finally {
+          this.loadingIndicator.style.display = 'none';
+          this.resultsContent.style.display = 'block';
+          this.checkBtn.disabled = false;
+        }
+      }
+
+      delay(ms=200){ return new Promise(res => setTimeout(res, ms)); }
+    }
+
+    // Basic HTML-escape for safe insertion in DOM strings
+    function escapeHtml(s) {
+      return (s || '').toString()
+        .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+        .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+    }
+
+    // Initialize on load
+    document.addEventListener('DOMContentLoaded', () => {
+      window.factChecker = new LiteratureFactCheckerAPI();
+    });
+  </script>
+</body>
+</html>
